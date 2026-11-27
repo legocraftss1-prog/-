@@ -36,12 +36,12 @@
     ['phone', 'Телефон', 'KeyP'], ['todo', 'Список дел', 'Tab'], ['inv', 'Инвентарь', 'KeyI'],
     ['skate', 'Скейт', 'KeyF'], ['fire', 'Огонь', 'KeyQ'], ['weapon', 'Сменить оружие', 'KeyZ'],
     ['trick', 'Трюки', 'KeyT'], ['horn', 'Сигнал', 'KeyH'], ['boost', 'Ускоритель', 'KeyR'],
-    ['view', 'Вид 1-го / 3-го лица', 'KeyV'], ['settings', 'Открыть настройки', 'F10']
+    ['view', 'Вид 1-го / 3-го лица', 'KeyV'], ['mouse', 'Камера мышью (вкл/выкл)', 'KeyM'], ['settings', 'Открыть настройки', 'F10']
   ];
   SET.ACTIONS = ACTIONS;
   function codeOf(id) { var a = ACTIONS.filter(function (x) { return x[0] === id; })[0]; return ST.keys[id] || (a && a[2]); }
   function defOf(id) { return ACTIONS.filter(function (x) { return x[0] === id; })[0][2]; }
-  var NEWACT = { view: 1, settings: 1 };
+  var NEWACT = { view: 1, settings: 1, mouse: 1 };
   var capturing = null; // id действия, которому сейчас назначается клавиша
   function tables() {
     var to = {}, off = {}; // to[пользовательская] = родная; off[родная] = true (отключена)
@@ -66,9 +66,10 @@
     // действия самого модуля
     if (e.type === 'keydown' && !e.repeat) {
       if (e.code === codeOf('view')) { e.preventDefault(); e.stopImmediatePropagation(); toggleFP(); return; }
+      if (e.code === codeOf('mouse')) { e.preventDefault(); e.stopImmediatePropagation(); if (window.MG_MOUSE) MG_MOUSE.toggle(); return; }
       if (e.code === codeOf('settings')) { e.preventDefault(); e.stopImmediatePropagation(); togglePanel(); return; }
     }
-    if (e.code === codeOf('view') || e.code === codeOf('settings')) { e.stopImmediatePropagation(); return; }
+    if (e.code === codeOf('view') || e.code === codeOf('settings') || e.code === codeOf('mouse')) { e.stopImmediatePropagation(); return; }
     var to = TB.to[e.code];
     if (to) { // новая клавиша → родное событие игры
       e.stopImmediatePropagation(); e.preventDefault();
@@ -94,8 +95,8 @@
      Используются CSS-свойства translate и scale (не transform), чтобы не ломать
      анимации нажатия, которые игра делает через transform.
      ============================================================ */
-  var BTN_IDS = ['bAct', 'bRun', 'bSkate', 'bPush', 'bJump', 'bTrick', 'bFire', 'bWeap', 'bExit', 'bHorn', 'bFly', 'bBoost', 'bLand', 'bRocket', 'bTodo', 'bInv', 'bPhone', 'bSwitch', 'bView', 'bSet'];
-  var BTN_NAMES = { bAct: '✋ Действие', bRun: '🏃 Бег', bSkate: '🛹 Скейт', bPush: '👟 Толчок', bJump: '⤴️ Прыжок', bTrick: '🎯 Трюк', bFire: '💥 Огонь', bWeap: '🔫 Оружие', bExit: '🚪 Выход', bHorn: '📯 Сигнал', bFly: '🪽 Полёт', bBoost: '🔥 Ускорение', bLand: '🛬 Посадка', bRocket: '🚀 Ракета', bTodo: '📋 Дела', bInv: '🎒 Инвентарь', bPhone: '📱 Телефон', bSwitch: '🔄 Смена', bView: '👁 Вид', bSet: '⚙️ Настройки' };
+  var BTN_IDS = ['bAct', 'bRun', 'bSkate', 'bPush', 'bJump', 'bTrick', 'bFire', 'bWeap', 'bExit', 'bHorn', 'bFly', 'bBoost', 'bLand', 'bRocket', 'bTodo', 'bInv', 'bPhone', 'bSwitch', 'bView', 'bSet', 'bMouse'];
+  var BTN_NAMES = { bAct: '✋ Действие', bRun: '🏃 Бег', bSkate: '🛹 Скейт', bPush: '👟 Толчок', bJump: '⤴️ Прыжок', bTrick: '🎯 Трюк', bFire: '💥 Огонь', bWeap: '🔫 Оружие', bExit: '🚪 Выход', bHorn: '📯 Сигнал', bFly: '🪽 Полёт', bBoost: '🔥 Ускорение', bLand: '🛬 Посадка', bRocket: '🚀 Ракета', bTodo: '📋 Дела', bInv: '🎒 Инвентарь', bPhone: '📱 Телефон', bSwitch: '🔄 Смена', bView: '👁 Вид', bSet: '⚙️ Настройки', bMouse: '🖱️ Камера мышью' };
   function applyUI() {
     BTN_IDS.forEach(function (id) {
       var b = document.getElementById(id); if (!b) return;
@@ -283,7 +284,7 @@
     if (panel) return;
     panel = el('div'); panel.id = 'mgset';
     var box = el('div'); box.className = 'box';
-    var head = el('header'); head.appendChild(el('h1', '', '⚙️ Настройки · v1.12'));
+    var head = el('header'); head.appendChild(el('h1', '', '⚙️ Настройки · v1.21.0'));
     var x = el('button'); x.className = 'x'; x.textContent = '✕'; x.onclick = closePanel; head.appendChild(x);
     nav = el('nav'); body = el('div'); body.className = 'body';
     box.appendChild(head); box.appendChild(nav); box.appendChild(body); panel.appendChild(box); document.body.appendChild(panel);
@@ -311,8 +312,8 @@
   function renderPanel() {
     if (!panel || !panel.classList.contains('on')) return;
     var sc = body.scrollTop; nav.innerHTML = ''; body.innerHTML = '';
-    [['gfx', '🎨 Графика'], ['ctl', '🎮 Управление'], ['cam', '🎥 Камера'], ['gen', '🧰 Общее']].forEach(function (t) { var b = el('button'); b.textContent = t[1]; b.className = tab === t[0] ? 'act' : ''; b.onclick = function () { tab = t[0]; confirmReset = false; renderPanel(); }; nav.appendChild(b); });
-    ({ gfx: tabGfx, ctl: tabCtl, cam: tabCam, gen: tabGen })[tab]();
+    [['gfx', '🎨 Графика'], ['ctl', '🎮 Управление'], ['cam', '🎥 Камера'], ['gen', '🧰 Общее'], ['adv', '🧪 Дополнительно']].forEach(function (t) { var b = el('button'); b.textContent = t[1]; b.className = tab === t[0] ? 'act' : ''; b.onclick = function () { tab = t[0]; confirmReset = false; renderPanel(); }; nav.appendChild(b); });
+    ({ gfx: tabGfx, ctl: tabCtl, cam: tabCam, gen: tabGen, adv: tabAdv })[tab]();
     body.scrollTop = sc;
   }
   function H(t) { return el('h3', '', t); }
@@ -340,6 +341,21 @@
     b.appendChild(tog('Сглаживание краёв (MSAA)', aaWant === aaNow ? 'Применяется при запуске игры.' : '⚠️ Изменение вступит в силу после перезапуска игры.', aaWant, function () { try { localStorage.setItem('mg_aa', aaWant ? '0' : '1'); } catch (e) { } renderPanel(); }));
     if (aaWant !== aaNow) { var rb = el('button'); rb.className = 'bt2'; rb.textContent = '🔄 Перезапустить сейчас'; rb.onclick = function () { try { if (typeof fullSave === 'function') fullSave(false); } catch (e) { } location.reload(); }; b.appendChild(rb); }
     b.appendChild(tog('Показывать FPS', '', O.fps, function () { G.setOpt('fps', !O.fps); renderPanel(); }));
+    var PF = window.MG_PERF;
+    if (PF) {
+      b.appendChild(H('Оптимизация'));
+      b.appendChild(tog('Не рисовать далёкие мелкие объекты', 'Машины, фонари, вывески, люди вдали не отрисовываются. Заметно ускоряет игру.', PF.on, function () { PF.set(!PF.on); renderPanel(); }));
+      if (PF.on) {
+        b.appendChild(slider('📏 Дальность мелких объектов', PF.dist, 60, 320, 10, function (v) { return Math.round(v) + ' м'; }, function (v, live) { if (!live) PF.setDist(v); }));
+        b.appendChild(tog('Не рисовать то, что скрыто туманом', 'Ночью, в туман и дождь дальность сама уменьшается.', PF.fog, function () { PF.setFog(!PF.fog); renderPanel(); }));
+      }
+    }
+    var LK = window.MG_LOOK;
+    if (LK) {
+      b.appendChild(H('Тени и свет'));
+      if (!hd) b.appendChild(tog('Тени от солнца', 'Дома, деревья, машины и люди отбрасывают тени. Если тормозит — выключи.', LK.shadows, function () { LK.setShadows(!LK.shadows); renderPanel(); }));
+      b.appendChild(tog('Мягкий свет', 'Меньше рассеянного света — картинка не такая плоская и яркая.', LK.light, function () { LK.setLight(!LK.light); renderPanel(); }));
+    }
     if (hd) {
       b.appendChild(H('Улучшенная графика'));
       b.appendChild(tog('Текстуры карты', 'Зернистость и детали на земле, стенах, дорогах.', O.texMap, function () { G.setOpt('texMap', !O.texMap); renderPanel(); }));
@@ -376,11 +392,30 @@
     b.appendChild(H('Чувствительность'));
     b.appendChild(slider('🔄 Поворот камеры', ST.sens, .3, 2.5, .05, pc, function (v) { SET.setSens(v); }));
     b.appendChild(el('div', 'hint', 'Работает в обоих видах и при управлении мышью или пальцем.'));
+    b.appendChild(H('Камера мышью'));
+    var mo = el('button'); mo.className = 'tg' + (window.MG_MOUSE && MG_MOUSE.on ? ' on2' : ''); mo.innerHTML = (window.MG_MOUSE && MG_MOUSE.on ? '✅ ' : '⬜ ') + '🖱️ Управление камерой мышью<small>Курсор скрывается, камера поворачивается без нажатия кнопок. Клавиша M или кнопка 🖱️ на экране. На время меню и диалогов приостанавливается.</small>'; mo.onclick = function () { if (window.MG_MOUSE) { closePanel(); setTimeout(function () { MG_MOUSE.toggle(); }, 50); } }; b.appendChild(mo);
     b.appendChild(H('Вид'));
     var r = el('div'); r.className = 'row';
     [[false, '🎥 От третьего лица', 'Как раньше.'], [true, '👁 От первого лица', 'Глазами героя. Клавиша V.']].forEach(function (m) { var x = el('button'); x.className = 'tg' + (ST.fp === m[0] ? ' on2' : ''); x.style.marginTop = '0'; x.innerHTML = '<b>' + m[1] + '</b><small>' + m[2] + '</small>'; x.onclick = function () { if (ST.fp !== m[0]) toggleFP(m[0]); renderPanel(); }; r.appendChild(x); });
     b.appendChild(r);
     if (G) { b.appendChild(H('Расстояние')); b.appendChild(slider('📷 Отдаление камеры (3-е лицо)', G.opt.cam, .7, 2, .05, pc, function (v) { G.setOpt('cam', v); })); }
+  }
+  /* «Дополнительно» → «Экспериментальные функции» → ULTRA OVERHAUL ALPHA (см. v114-ultra.js) */
+  var advPage = '';
+  function tabAdv() {
+    var b = body, UL = window.MG_ULTRA;
+    function hint(t) { var e = el('div', '', t); e.className = 'hint'; return e; }
+    if (advPage === 'ultra' && UL && UL.renderSettings) {
+      var bk = el('button'); bk.className = 'bt2'; bk.textContent = '← Назад к экспериментальным функциям'; bk.onclick = function () { advPage = ''; renderPanel(); }; b.appendChild(bk);
+      try { UL.renderSettings({ body: b, el: el, tog: tog, slider: slider, choice: choice, H: H, pc: pc, rerender: renderPanel }); } catch (e) { console.error('[MG_SET ultra]', e); b.appendChild(hint('⚠️ Не удалось показать настройки режима.')); }
+      return;
+    }
+    b.appendChild(H('Экспериментальные функции'));
+    b.appendChild(hint('Здесь собраны функции в разработке. По умолчанию они выключены и не влияют на игру и сохранения.'));
+    if (!UL) { b.appendChild(hint('Экспериментальных функций в этой сборке нет.')); return; }
+    var u = el('button'); u.className = 'bt2';
+    u.innerHTML = '🚀 ULTRA OVERHAUL ALPHA<small>' + (UL.opt.on ? '✅ Включён. Нажми, чтобы настроить.' : 'Выключен. Новое небо, свет, тени, модели и текстуры на той же карте.') + '</small>';
+    u.onclick = function () { advPage = 'ultra'; body.scrollTop = 0; renderPanel(); }; b.appendChild(u);
   }
   function tabGen() {
     var b = body;
@@ -394,7 +429,7 @@
       r.appendChild(y); r.appendChild(n); b.appendChild(r);
     }
     b.appendChild(H('О версии'));
-    b.appendChild(el('div', 'hint', 'МГИАГ 1.12 «Карта и удобство». Настройки хранятся на этом устройстве и сохраняются между запусками.'));
+    b.appendChild(el('div', 'hint', 'МГИАГ 1.21.0 «Новые дела». Настройки хранятся на этом устройстве и сохраняются между запусками.'));
   }
   function resetAll() {
     var G = GFX(); if (G) { G.reset(); G.set('classic'); G.setOpt('distC', 1); G.setOpt('res', 1); }
