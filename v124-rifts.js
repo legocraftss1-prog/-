@@ -54,15 +54,19 @@
     document.getElementById('mg2x').onclick = close2;
   }
   RF.openGate = function () { gateUI(); var g = document.getElementById('mg2gate'); g.classList.remove('hidden'); setTimeout(function () { document.getElementById('mg2code').focus(); }, 50); };
+  // пока открыт МГИАГ 2, МГИАГ 1 полностью стоит: все кадры (requestAnimationFrame) откладываются, канвас прячется — не тратит видеокарту
+  var rafO = window.requestAnimationFrame.bind(window), held = [];
+  window.requestAnimationFrame = function (cb) { if (RF.mg2open) { held.push(cb); return 0; } return rafO(cb); };
+  function freeze1(on) { var cs = document.querySelectorAll('body > canvas, #game canvas, canvas#c, canvas#gl'); for (var i = 0; i < cs.length; i++) cs[i].style.visibility = on ? 'hidden' : ''; if (!on) { var h = held; held = []; for (var j = 0; j < h.length; j++) rafO(h[j]); } }
   function open2() {
     var f = document.getElementById('mg2frame'); var fr = document.createElement('iframe');
     fr.setAttribute('allow', 'autoplay; fullscreen; gamepad; pointer-lock'); fr.setAttribute('allowfullscreen', ''); fr.src = 'mgiag2.html';
-    f.appendChild(fr); f.classList.remove('hidden'); RF.mg2open = true;
+    f.appendChild(fr); f.classList.remove('hidden'); RF.mg2open = true; freeze1(true);
     try { if (window.AC && AC.suspend) AC.suspend(); } catch (e) { }
     try { document.exitPointerLock && document.exitPointerLock(); } catch (e) { }
   }
   function close2() {
-    var f = document.getElementById('mg2frame'); var fr = f.querySelector('iframe'); if (fr) fr.remove(); f.classList.add('hidden'); RF.mg2open = false;
+    var f = document.getElementById('mg2frame'); var fr = f.querySelector('iframe'); if (fr) fr.remove(); f.classList.add('hidden'); RF.mg2open = false; freeze1(false);
     try { if (window.AC && AC.resume) AC.resume(); } catch (e) { }
   }
   // главное меню (#menu перерисовывается): кнопка «МГИАГ 2» под «Настройками» только на первом экране
