@@ -266,7 +266,9 @@ body.old #info{max-width:max(200px,calc(100vw - 500px))}
   <label for="sensR">Чувствительность мыши<input id="sensR" type="range" min="0.3" max="2.5" step="0.05" value="1"></label>
   <label for="fovR">Угол обзора<input id="fovR" type="range" min="45" max="95" step="1" value="60"></label>
   <label for="admC">Код администратора<div class="adm"><input id="admC" type="password" inputmode="numeric" autocomplete="off" placeholder="••••"><button id="admGo" type="button">Ввести</button></div></label>
-  <button id="exportBlender" type="button" class="st-big">🧊 Экспортировать всю карту для Blender</button><p id="exportBlenderStatus" class="tip">Сохранит рельеф, дороги, здания, деревья и окружение отдельными участками в ZIP-архиве.</p>
+  <button id="exportBlender" type="button" class="st-big">🧊 Подготовить карту для Blender</button>
+  <button id="downloadBlenderZip" type="button" class="st-big" hidden disabled>⬇️ Скачать ZIP карты</button>
+  <p id="exportBlenderStatus" class="tip">Сначала подготовь архив, затем отдельно нажми «Скачать ZIP карты».</p>
 
   </div>
   <div class="tab" data-tab="beta" hidden><div id="betaBox" style="display:grid;gap:12px"></div></div>
@@ -6016,6 +6018,7 @@ DE.ui=function(){if(document.getElementById('deathC'))return;const ref=document.
 'use strict';
 const $=id=>document.getElementById(id);
 const ZCOL={siti:'#8d8f99',city:'#b9b3a6',beach:'#e9dcb4',port:'#9b9a92',suburb:'#9fb58a',hills:'#b7a77a',rural:'#c2b585',keys:'#c9c49a'};
+function textContentSafe(el,value){el.textContent=value;}
 /* МГИАГ 2 — экспорт всей статической карты в PLY по чанкам для Blender */
 async function exportMG2ForBlender(game, button, status){
   if(!game||!game.W||!game.e||!game.e.PM)throw new Error('Карта ещё не готова');
@@ -6066,9 +6069,15 @@ async function exportMG2ForBlender(game, button, status){
     }
     const readme='МГИАГ 2 — экспорт карты для Blender\n\nВ папке tiles находятся PLY-файлы отдельных участков карты.\nИмпортируй их в Blender через File → Import → Stanford PLY (.ply).\nКаждый участок сохраняет мировые координаты; совмести все участки без перемещения.\nВ PLY записаны геометрия, нормали и цвета вершин.\n\nЭкспорт включает: рельеф, дороги, здания, мосты, дальнюю геометрию и статические объекты окружения.\nДинамические NPC, текущие машины в движении, интерьеры помещений, вода-шейдер и игровые эффекты не экспортируются.\n\nМасштаб: 1 единица Blender = 1 метр игры.\n';pushZip('MGIAG2_Blender/README.txt',enc.encode(readme));
     const centralSize=central.reduce((a,b)=>a+b.length,0),end=new Uint8Array(22),dv=new DataView(end.buffer);dv.setUint32(0,0x06054b50,true);dv.setUint16(8,central.length,true);dv.setUint16(10,central.length,true);dv.setUint32(12,centralSize,true);dv.setUint32(16,zipOffset,true);
-    const blob=new Blob([...zipParts,...central,end],{type:'application/zip'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='MGIAG2_Blender_Map.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-    if(status)status.textContent=`Готово! ${files-1} участков · ${totalVerts.toLocaleString('ru')} вершин · ${(blob.size/1024/1024).toFixed(1)} МБ`;
-    if(button)button.textContent='✅ Экспортировать карту ещё раз';
+    const blob=new Blob(zipParts.concat(central,[end]),{type:'application/zip'});
+    // Сохраняем готовый архив до отдельного нажатия пользователя.
+    // Это важно для Safari/iOS: после долгой асинхронной подготовки браузер
+    // может блокировать автоматическое скачивание, начатое из старого клика.
+    window.MG2_BLENDER_EXPORT_BLOB=blob;
+    const dl=document.getElementById('downloadBlenderZip');
+    if(dl){dl.hidden=false;dl.disabled=false;textContentSafe(dl,'⬇️ Скачать ZIP карты');}
+    if(status)status.textContent=`Архив подготовлен: ${files-1} участков · ${totalVerts.toLocaleString('ru')} вершин · ${(blob.size/1024/1024).toFixed(1)} МБ. Теперь нажми «Скачать ZIP карты».`;
+    if(button)button.textContent='↻ Подготовить архив заново';
   }catch(err){console.error('MGIAG2 Blender export:',err);if(status)status.textContent='Ошибка экспорта: '+(err&&err.message||err);if(button){button.disabled=false;button.textContent='🔄 Повторить экспорт'}throw err}
   if(button)button.disabled=false;
 }
@@ -6090,7 +6099,13 @@ async function boot(){
   const W=r.value;$('ldStep').textContent='Загрузка в видеокарту…';await new Promise(res=>setTimeout(res,16));
   eng.upload(W);eng.initDyn();
   const game=new G.Game(W,eng);window.MG2GAME=game;
-  {const b=$('exportBlender'),st=$('exportBlenderStatus');if(b)b.addEventListener('click',()=>exportMG2ForBlender(game,b,st).catch(()=>{}));}
+  {const b=$('exportBlender'),dl=$('downloadBlenderZip'),st=$('exportBlenderStatus');
+    if(b)b.addEventListener('click',()=>{if(dl){dl.hidden=true;dl.disabled=true}window.MG2_BLENDER_EXPORT_BLOB=null;exportMG2ForBlender(game,b,st).catch(err=>{if(st)st.textContent='Ошибка экспорта: '+(err&&err.message||err);});});
+    if(dl)dl.addEventListener('click',()=>{const blob=window.MG2_BLENDER_EXPORT_BLOB;if(!blob){if(st)st.textContent='Сначала подготовь архив.';return;}
+      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='MGIAG2_Blender_Map.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);
+      if(st)st.textContent='Скачивание запрошено: MGIAG2_Blender_Map.zip. Проверь папку «Загрузки» браузера.';
+    });
+  }
   const genS=((performance.now()-t0)/1000).toFixed(1);
   const st=W.C.stats;$('ldStats').innerHTML=`<b>${st.built.toLocaleString('ru')}</b> зданий, повторов: <b>${st.dups}</b> · <b>${Math.round(W.C.chains.reduce((a,c)=>a+c.len,0)/1000)}</b> км улиц · <b>${W.C.props.length.toLocaleString('ru')}</b> деревьев и мелочей · собрано за ${genS} с`;
   $('ldBar').style.width='100%';$('ldStep').textContent='Рисую карту…';await new Promise(res=>setTimeout(res,16));
