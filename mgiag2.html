@@ -266,6 +266,8 @@ body.old #info{max-width:max(200px,calc(100vw - 500px))}
   <label for="sensR">Чувствительность мыши<input id="sensR" type="range" min="0.3" max="2.5" step="0.05" value="1"></label>
   <label for="fovR">Угол обзора<input id="fovR" type="range" min="45" max="95" step="1" value="60"></label>
   <label for="admC">Код администратора<div class="adm"><input id="admC" type="password" inputmode="numeric" autocomplete="off" placeholder="••••"><button id="admGo" type="button">Ввести</button></div></label>
+  <button id="exportBlender" type="button" class="st-big">🧊 Экспортировать всю карту для Blender</button><p id="exportBlenderStatus" class="tip">Сохранит рельеф, дороги, здания, деревья и окружение отдельными участками в ZIP-архиве.</p>
+
   </div>
   <div class="tab" data-tab="beta" hidden><div id="betaBox" style="display:grid;gap:12px"></div></div>
   <div class="tab" data-tab="dev" hidden><p class="tip">DEV-панель. Всё срабатывает сразу.</p><div id="devBtns" class="dev"></div></div>
@@ -6014,6 +6016,63 @@ DE.ui=function(){if(document.getElementById('deathC'))return;const ref=document.
 'use strict';
 const $=id=>document.getElementById(id);
 const ZCOL={siti:'#8d8f99',city:'#b9b3a6',beach:'#e9dcb4',port:'#9b9a92',suburb:'#9fb58a',hills:'#b7a77a',rural:'#c2b585',keys:'#c9c49a'};
+/* МГИАГ 2 — экспорт всей статической карты в PLY по чанкам для Blender */
+async function exportMG2ForBlender(game, button, status){
+  if(!game||!game.W||!game.e||!game.e.PM)throw new Error('Карта ещё не готова');
+  const W=game.W,B=W.B,PM=game.e.PM;
+  const enc=new TextEncoder();
+  const zipParts=[],central=[];let zipOffset=0,files=0,totalVerts=0,totalFaces=0;
+  const crcTable=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);t[n]=c>>>0}return t})();
+  const crc32=a=>{let c=0xffffffff;for(let i=0;i<a.length;i++)c=crcTable[(c^a[i])&255]^(c>>>8);return (c^0xffffffff)>>>0};
+  const u16=(v)=>{const a=new Uint8Array(2);new DataView(a.buffer).setUint16(0,v,true);return a};
+  const u32=(v)=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,v>>>0,true);return a};
+  const pushZip=(name,data)=>{const nb=enc.encode(name),crc=crc32(data),sz=data.length;const h=new Uint8Array(30+nb.length),d=new DataView(h.buffer);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint16(6,0x0800,true);d.setUint16(8,0,true);d.setUint32(14,crc,true);d.setUint32(18,sz,true);d.setUint32(22,sz,true);d.setUint16(26,nb.length,true);h.set(nb,30);zipParts.push(h,data);const c=new Uint8Array(46+nb.length),v=new DataView(c.buffer);v.setUint32(0,0x02014b50,true);v.setUint16(4,20,true);v.setUint16(6,20,true);v.setUint16(8,0x0800,true);v.setUint16(10,0,true);v.setUint32(16,crc,true);v.setUint32(20,sz,true);v.setUint32(24,sz,true);v.setUint16(28,nb.length,true);v.setUint32(42,zipOffset,true);c.set(nb,46);central.push(c);zipOffset+=h.length+sz;files++};
+  const roadCols=[[65,67,68],[119,105,82],[105,108,111],[130,126,116],[85,87,88],[160,157,146],[120,117,108],[142,139,130],[55,90,112],[90,115,92],[90,90,88],[160,155,140],[95,90,82]];
+  const normFrom=(arr,i)=>{const x=arr[i*4]/127,y=arr[i*4+1]/127,z=arr[i*4+2]/127,l=Math.hypot(x,y,z)||1;return [x/l,y/l,z/l]};
+  const makeTile=(ci)=>{
+    const meshes=[];let nv=0,nf=0;
+    const add=(p,n,c,idx,kind)=>{if(!p||!idx||!idx.length)return;const count=p.length/3;if(!count)return;meshes.push({p,n,c,idx,kind,base:nv});nv+=count;nf+=idx.length/3};
+    const ch=B.chunks[ci];if(!ch)return null;
+    // Рельеф: детальная сетка 8 м, включая края чанка.
+    const t=ch.t;if(t)add(t.pos,t.nor,t.col,t.lods&&t.lods[0],'terrain');
+    // Здания, мосты, заборы, площадки и дальняя геометрия.
+    for(const s of [ch.s,ch.far])if(s&&s.nv)add(s.a.p,s.a.n,s.a.c,s.idx,'static');
+    // Дороги и тротуары: цвет назначается по типу поверхности.
+    if(ch.r&&ch.r.nv){const r=ch.r,cc=new Uint8Array(r.nv*4),nn=new Int8Array(r.nv*4);for(let i=0;i<r.nv;i++){const col=roadCols[r.a.s[i*4]]||roadCols[0];cc[i*4]=col[0];cc[i*4+1]=col[1];cc[i*4+2]=col[2];cc[i*4+3]=255;nn[i*4+1]=127}add(r.a.p,nn,cc,r.idx,'road')}
+    // Деревья, фонари, машины и прочие статические объекты окружения.
+    for(const type in B.inst){const I=B.inst[type],m=PM[type];if(!m||!I||!I.count[ci])continue;const start=I.start[ci],count=I.count[ci];if(start<0||!count)continue;
+      const p=[],n=[],c=[],idx=[];const baseN=m.p.length/3,baseI=m.i.length;const srcP=m.p,srcN=m.n,srcC=m.c,srcI=m.i;
+      for(let q=start;q<start+count;q++){const o=q*12,x=I.data[o],y=I.data[o+1],z=I.data[o+2],rot=I.data[o+3],scale=I.data[o+4],hv=I.data[o+6],tintOn=I.data[o+7]>.5,tr=I.data[o+8],tg=I.data[o+9],tb=I.data[o+10],co=Math.cos(rot),si=Math.sin(rot),base=p.length/3;
+        for(let v=0;v<baseN;v++){const px=srcP[v*3]*scale,pz=srcP[v*3+2]*scale;p.push(x+px*co-pz*si,y+srcP[v*3+1]*scale,z+px*si+pz*co);
+          const nx=srcN[v*3],ny=srcN[v*3+1],nz=srcN[v*3+2];n.push(nx*co-nz*si,ny,nx*si+nz*co);
+          const a=srcC[v*4+3];let cr=srcC[v*4],cg=srcC[v*4+1],cb=srcC[v*4+2];if(a>250){if(tintOn){cr*=tr;cg*=tg;cb*=tb}else{const k=.82+.36*hv;cr*=k*(1+.12*(hv-.5));cg*=k;cb*=k*(1-.15*(hv-.5))}}c.push(Math.max(0,Math.min(255,cr|0)),Math.max(0,Math.min(255,cg|0)),Math.max(0,Math.min(255,cb|0)),255)}
+        for(let j=0;j<baseI;j++)idx.push(base+srcI[j]);
+      }
+      add(new Float32Array(p),new Float32Array(n),new Uint8Array(c),new Uint32Array(idx),'prop');
+    }
+    if(!nv||!nf)return null;
+    const header=`ply\nformat binary_little_endian 1.0\nelement vertex ${nv}\nproperty float x\nproperty float y\nproperty float z\nproperty float nx\nproperty float ny\nproperty float nz\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face ${nf}\nproperty list uchar uint vertex_indices\nend_header\n`;
+    const head=enc.encode(header),verts=new Uint8Array(nv*27),vd=new DataView(verts.buffer);let vo=0;
+    for(const m of meshes){const count=m.p.length/3;for(let i=0;i<count;i++){vd.setFloat32(vo,m.p[i*3],true);vd.setFloat32(vo+4,m.p[i*3+1],true);vd.setFloat32(vo+8,m.p[i*3+2],true);let nx=0,ny=1,nz=0;if(m.n){if(m.n instanceof Int8Array){const q=normFrom(m.n,i);nx=q[0];ny=q[1];nz=q[2]}else{nx=m.n[i*3];ny=m.n[i*3+1];nz=m.n[i*3+2];const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l}}vd.setFloat32(vo+12,nx,true);vd.setFloat32(vo+16,ny,true);vd.setFloat32(vo+20,nz,true);verts[vo+24]=m.c?m.c[i*4]:170;verts[vo+25]=m.c?m.c[i*4+1]:170;verts[vo+26]=m.c?m.c[i*4+2]:170;vo+=27}}
+    const faces=new Uint8Array(nf*13),fd=new DataView(faces.buffer);let fo=0;for(const m of meshes){for(let i=0;i<m.idx.length;i+=3){faces[fo]=3;fd.setUint32(fo+1,m.base+m.idx[i],true);fd.setUint32(fo+5,m.base+m.idx[i+1],true);fd.setUint32(fo+9,m.base+m.idx[i+2],true);fo+=13}}
+    const out=new Uint8Array(head.length+verts.length+faces.length);out.set(head,0);out.set(verts,head.length);out.set(faces,head.length+verts.length);totalVerts+=nv;totalFaces+=nf;return out;
+  };
+  if(button){button.disabled=true;button.textContent='⏳ Подготовка карты…'}
+  try{
+    for(let ci=0;ci<B.chunks.length;ci++){
+      const data=makeTile(ci);if(data)pushZip(`MGIAG2_Blender/tiles/tile_${String(ci).padStart(3,'0')}.ply`,data);
+      if(status)status.textContent=`Подготовка участков: ${ci+1}/${B.chunks.length} · файлов: ${files}`;
+      if(ci%2===1)await new Promise(r=>setTimeout(r,0));
+    }
+    const readme='МГИАГ 2 — экспорт карты для Blender\n\nВ папке tiles находятся PLY-файлы отдельных участков карты.\nИмпортируй их в Blender через File → Import → Stanford PLY (.ply).\nКаждый участок сохраняет мировые координаты; совмести все участки без перемещения.\nВ PLY записаны геометрия, нормали и цвета вершин.\n\nЭкспорт включает: рельеф, дороги, здания, мосты, дальнюю геометрию и статические объекты окружения.\nДинамические NPC, текущие машины в движении, интерьеры помещений, вода-шейдер и игровые эффекты не экспортируются.\n\nМасштаб: 1 единица Blender = 1 метр игры.\n';pushZip('MGIAG2_Blender/README.txt',enc.encode(readme));
+    const centralSize=central.reduce((a,b)=>a+b.length,0),end=new Uint8Array(22),dv=new DataView(end.buffer);dv.setUint32(0,0x06054b50,true);dv.setUint16(8,central.length,true);dv.setUint16(10,central.length,true);dv.setUint32(12,centralSize,true);dv.setUint32(16,zipOffset,true);
+    const blob=new Blob([...zipParts,...central,end],{type:'application/zip'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='MGIAG2_Blender_Map.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    if(status)status.textContent=`Готово! ${files-1} участков · ${totalVerts.toLocaleString('ru')} вершин · ${(blob.size/1024/1024).toFixed(1)} МБ`;
+    if(button)button.textContent='✅ Экспортировать карту ещё раз';
+  }catch(err){console.error('MGIAG2 Blender export:',err);if(status)status.textContent='Ошибка экспорта: '+(err&&err.message||err);if(button){button.disabled=false;button.textContent='🔄 Повторить экспорт'}throw err}
+  if(button)button.disabled=false;
+}
+
 async function boot(){
   const cv=$('cv');let eng;
   // заставка: играет сразу (без звука — браузеры иначе не дают), потом логотип уезжает наверх и под ним идёт загрузка
@@ -6031,6 +6090,7 @@ async function boot(){
   const W=r.value;$('ldStep').textContent='Загрузка в видеокарту…';await new Promise(res=>setTimeout(res,16));
   eng.upload(W);eng.initDyn();
   const game=new G.Game(W,eng);window.MG2GAME=game;
+  {const b=$('exportBlender'),st=$('exportBlenderStatus');if(b)b.addEventListener('click',()=>exportMG2ForBlender(game,b,st).catch(()=>{}));}
   const genS=((performance.now()-t0)/1000).toFixed(1);
   const st=W.C.stats;$('ldStats').innerHTML=`<b>${st.built.toLocaleString('ru')}</b> зданий, повторов: <b>${st.dups}</b> · <b>${Math.round(W.C.chains.reduce((a,c)=>a+c.len,0)/1000)}</b> км улиц · <b>${W.C.props.length.toLocaleString('ru')}</b> деревьев и мелочей · собрано за ${genS} с`;
   $('ldBar').style.width='100%';$('ldStep').textContent='Рисую карту…';await new Promise(res=>setTimeout(res,16));
